@@ -6,19 +6,12 @@ public class Puja implements Serializable {
     int idArticulo;
     double importe;
     PujaEstado estado;
+    String postor = "-";
 
     public Puja(int idArticulo, double importe) {
         this.idArticulo = idArticulo;
         this.importe = importe;
         this.estado = PujaEstado.PENDIENTE;
-    }
-
-    @Override
-    public String toString() {
-        return "Puja{" +
-                "idArticulo=" + idArticulo +
-                ", importe=" + importe +
-                '}';
     }
 
     public int getIdArticulo() {
@@ -43,5 +36,21 @@ public class Puja implements Serializable {
 
     public void setEstado(PujaEstado estado) {
         this.estado = estado;
+    }
+
+    public String getPostor() {
+        return postor;
+    }
+
+    public void setPostor(String postor) {
+        this.postor = postor;
+    }
+
+    @Override
+    public String toString() {
+        return "Puja{" +
+                "idArticulo=" + idArticulo +
+                ", importe=" + importe +
+                '}';
     }
 }

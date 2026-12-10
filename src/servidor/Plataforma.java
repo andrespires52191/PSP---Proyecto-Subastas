@@ -1,120 +1,83 @@
 package servidor;
 
-import modelo.Peticion;
 import modelo.Puja;
 import modelo.PujaEstado;
+import modelo.Usuario;
 
-import javax.crypto.BadPaddingException;
-import javax.crypto.Cipher;
-import javax.crypto.IllegalBlockSizeException;
-import javax.crypto.SecretKey;
-import javax.net.ssl.SSLSocket;
-import java.io.IOException;
-import java.io.ObjectInputStream;
-import java.io.ObjectOutputStream;
+import java.util.HashMap;
 
-public class Plataforma implements Runnable {
-    private final SSLSocket cliente;
-    private final SecretKey pubKey;
-    private final Cipher descifradorConexion;
+public class Plataforma {
+    static HashMap<String, Usuario> usuarios = new HashMap<>();
+    static HashMap<Integer, Puja> pujas = new HashMap<>();
 
-    public Plataforma(SSLSocket cliente, SecretKey pubKey, Cipher descifradorConexion) {
-        this.cliente = cliente;
-        this.pubKey = pubKey;
-        this.descifradorConexion = descifradorConexion;
+    public Plataforma() {
+        usuarios.put("asdf", new Usuario("asdf", "asdf"));
+        pujas.put(1, new Puja(1, 100.0));
+        pujas.put(2, new Puja(2, 200.0));
+        pujas.put(3, new Puja(3, 300.0));
     }
 
-    @Override
-    public void run() {
-        try {
-            // Flujos de entrada y salida
-            ObjectOutputStream oos = new ObjectOutputStream(cliente.getOutputStream());
-            ObjectInputStream ois = new ObjectInputStream(cliente.getInputStream());
-
-            // Enviar la clave al cliente
-            oos.writeObject(pubKey);
-            oos.flush();
-
-            comunicaciones(oos, ois);
-
-            oos.close();
-            ois.close();
-            cliente.close();
-        } catch (IOException | ClassNotFoundException | IllegalBlockSizeException | BadPaddingException e) {
-            //throw new RuntimeException(e);
-            e.printStackTrace();
-        }
+    public HashMap<String, Usuario> getUsuarios() {
+        return usuarios;
     }
 
-    private void comunicaciones(ObjectOutputStream oos, ObjectInputStream ois) throws IOException, ClassNotFoundException, IllegalBlockSizeException, BadPaddingException {
+    public HashMap<Integer, Puja> getPujas() {
+        return pujas;
+    }
 
-        /*
-        // Pedir datos de la puja al usuario
-        mostrarPujas(peticion);
-
-        System.out.println("Seleccione el ID del artículo para pujar:");
-        int idArticulo = sc.nextInt();
-        sc.nextLine(); // Limpiar buffer
-
-        System.out.print("Ingrese el importe de la puja: ");
-        double importe = sc.nextDouble();
-        sc.nextLine(); // Limpiar buffer
-
-        // Actualizar la petición con la nueva puja y enviarla al servidor
-        peticion.setPuja(new Puja(idArticulo, importe));
-        oos.writeObject(peticion);
-        oos.flush();
-
-        // Esperar la respuesta del servidor sobre la puja
-        peticion = (Peticion) ois.readObject();
-
-        // Mostrar resolución de la puja
-        System.out.println(peticion.getPuja().getEstado().toString());
-
-        break;
-        */
-
-        // Leer la petición del cliente
-        Peticion peticion = (Peticion) ois.readObject();
-
-        int accion = peticion.getAccion();
-        switch (accion) {
-            case 0:
-                System.out.println("Cliente ha solicitado salir.");
-                break;
-            case 1:
-                //peticion.setPujas();
-                break;
-            case 2:
-                //peticion.setPujas();
-                // Recibir la puja del cliente
-                Puja puja = peticion.getPuja();
-
-                // Procesar la puja y determinar su estado
-                PujaEstado estado = pujar(puja);
-                peticion.getPuja().setEstado(estado);
-
-                // Notificar resolución al cliente
-                oos.writeObject(peticion);
-                oos.flush();
-                break;
-            default:
-                // Acción no reconocida
-                // Logger?
-                break;
+    public PujaEstado realizarPuja(Puja puja) {
+        if (puja == null) {
+            return null;
         }
 
-        // Enviar la respuesta al cliente
-        oos.writeObject(peticion);
-        oos.flush();
+        int idArticulo = puja.getIdArticulo();
+        double importe = puja.getImporte();
+
+        Puja pujaOficial = pujas.get(idArticulo);
+        if (pujaOficial == null) {
+            puja.setEstado(PujaEstado.RECHAZADA);
+        } else if (importe > pujaOficial.getImporte()) {
+            pujaOficial.setPostor(puja.getPostor());
+            pujaOficial.setImporte(importe);
+            pujaOficial.setEstado(PujaEstado.ACEPTADA); // Inicialmente PENDIENTE
+            puja.setEstado(PujaEstado.ACEPTADA);
+        } else {
+            puja.setEstado(PujaEstado.SUPERADA);
+        }
+
+        return puja.getEstado();
     }
 
-    private PujaEstado pujar(Puja puja) {
-        return null;
+    public boolean isUsuarioRegistrado(Usuario usuario) {
+        if (usuario == null || usuario.getNombre() == null) {
+            return false;
+        }
+        return usuarios.containsKey(usuario.getNombre());
     }
 
-    private String leerMensaje(ObjectInputStream ois) throws IOException, ClassNotFoundException, IllegalBlockSizeException, BadPaddingException {
-        byte[] mensajeRecibido = (byte[]) ois.readObject();
-        return new String(descifradorConexion.doFinal(mensajeRecibido));
+    public boolean registrarUsuario(Usuario usuario) {
+        if (usuario == null || usuario.getNombre() == null || usuario.getContrasena() == null) {
+            return false;
+        }
+        if (usuarios.containsKey(usuario.getNombre())) {
+            return false; // Usuario ya registrado
+        }
+        usuarios.put(usuario.getNombre(), usuario);
+        return usuarios.containsKey(usuario.getNombre());
+    }
+
+    public boolean iniciarSesion(Usuario usuario) {
+        if (usuario == null || usuario.getNombre() == null || usuario.getContrasena() == null) {
+            return false;
+        }
+        Usuario usuarioRegistrado = usuarios.get(usuario.getNombre());
+        if (usuarioRegistrado == null || !usuarioRegistrado.getContrasena().equals(usuario.getContrasena())) {
+            return false; // Usuario no registrado o contraseña incorrecta
+        }
+        return true; // Inicio de sesión exitoso
+    }
+
+    public int solicitarIdTransaccion() {
+        return 0;
     }
 }

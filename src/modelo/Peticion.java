@@ -1,14 +1,25 @@
 package modelo;
 
-import java.util.List;
+import java.io.Serializable;
+import java.util.HashMap;
 
-public class Peticion {
+public class Peticion implements Serializable {
+    int idTransaccion;
     int accion;
     Usuario usuario;
     Puja puja; // Para accion de pujar
-    List<Puja> pujas; // Para accion de listar
+    HashMap<Integer, Puja> pujas; // Para accion de listar
 
     public Peticion(int accion) {
+        this.accion = accion;
+    }
+
+    public int getIdTransaccion() {
+        return idTransaccion;
+    }
+
+    public void setIdTransaccion(int idTransaccion) {
+        this.idTransaccion = idTransaccion;
     }
 
     public int getAccion() {
@@ -35,11 +46,11 @@ public class Peticion {
         this.puja = puja;
     }
 
-    public List<Puja> getPujas() {
+    public HashMap<Integer, Puja> getPujas() {
         return pujas;
     }
 
-    public void setPujas(List<Puja> pujas) {
+    public void setPujas(HashMap<Integer, Puja> pujas) {
         this.pujas = pujas;
     }
 }
