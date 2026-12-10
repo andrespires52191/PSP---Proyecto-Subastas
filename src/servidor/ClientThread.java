@@ -23,9 +23,10 @@ class ClientThread implements Runnable {
 
     private final SSLSocket clientSock;
     private final SecretKey aesKey;
+    private final PrivateKey privSignKeyServidor;
+    private final PublicKey pubSignKeyServidor;
     private final Cipher cifrador;
     private final Cipher descifrador;
-    private final KeyPair rsaKeyPair;
     private LectorCifrado lector;
     private EscritorCifrado escritor;
 
@@ -48,7 +49,8 @@ class ClientThread implements Runnable {
 
         this.plataforma = plataforma;
         this.clientSock = clientSock;
-        this.rsaKeyPair = rsaKeyPair;
+        this.privSignKeyServidor = rsaKeyPair.getPrivate();
+        this.pubSignKeyServidor = rsaKeyPair.getPublic();
         this.aesKey = aesKey;
         this.cifrador = cifrador;
         this.descifrador = descifrador;
@@ -56,17 +58,16 @@ class ClientThread implements Runnable {
 
     @Override
     public void run() {
-        try {
-            // Flujos de entrada y salida
-            ObjectOutputStream oos = new ObjectOutputStream(clientSock.getOutputStream());
-            ObjectInputStream ois = new ObjectInputStream(clientSock.getInputStream());
+        // Empezar por los flujos de entrada y salida
+        try (ObjectOutputStream oos = new ObjectOutputStream(clientSock.getOutputStream());
+             ObjectInputStream ois = new ObjectInputStream(clientSock.getInputStream())) {
 
             // Enviar la clave de encriptación del servidor
             oos.writeObject(aesKey);
             oos.flush();
 
             // Enviar clave de verificación de firma del servidor
-            byte[] bytesPubSignKeyServidor = cifrador.doFinal(rsaKeyPair.getPublic().getEncoded());
+            byte[] bytesPubSignKeyServidor = cifrador.doFinal(pubSignKeyServidor.getEncoded());
             oos.writeObject(bytesPubSignKeyServidor);
             oos.flush();
 
@@ -77,22 +78,24 @@ class ClientThread implements Runnable {
 
             // Preparar utiles para la comunicación cifrada
             lector = new LectorCifrado(ois, pubSignKeyCliente, descifrador);
-            escritor = new EscritorCifrado(oos, rsaKeyPair.getPrivate(), cifrador);
+            escritor = new EscritorCifrado(oos, privSignKeyServidor, cifrador);
 
             comunicaciones();
-
-            oos.close();
-            ois.close();
-            clientSock.close();
         } catch (IOException | IllegalBlockSizeException | BadPaddingException | ClassNotFoundException |
-                 InvalidKeyException | NoSuchAlgorithmException | SignatureException | InvalidKeySpecException e) {
-            //throw new RuntimeException(e);
-            //e.printStackTrace();
+                 InvalidKeyException | NoSuchAlgorithmException | SignatureException | InvalidKeySpecException |
+                 InterruptedException e) {
             System.out.println(e.getMessage());
+        }
+
+        // Cerrar el socket cuando el cliente termina
+        try {
+            clientSock.close();
+        } catch (IOException ex) {
+            System.out.println("Error al cerrar el socket de " + Thread.currentThread().getName());
         }
     }
 
-    private void comunicaciones() throws IllegalBlockSizeException, IOException, BadPaddingException, ClassNotFoundException, NoSuchAlgorithmException, SignatureException, InvalidKeyException {
+    private void comunicaciones() throws IllegalBlockSizeException, IOException, BadPaddingException, ClassNotFoundException, NoSuchAlgorithmException, SignatureException, InvalidKeyException, InterruptedException {
         int accion = -1;
         while (!Servidor.CERRANDO && accion != 0) {
             // Leer la petición del cliente
@@ -128,6 +131,8 @@ class ClientThread implements Runnable {
                     System.out.println("Acción no válida (" + accion + ") de " + Thread.currentThread().getName());
                     break;
             }
+
+            System.out.println();
         }
     }
 
@@ -164,8 +169,8 @@ class ClientThread implements Runnable {
         escritor.escribir(peticion);
     }
 
-    private void realizarPuja(Peticion peticion) throws IllegalBlockSizeException, BadPaddingException, IOException, ClassNotFoundException, NoSuchAlgorithmException, SignatureException, InvalidKeyException {
-        // Comprobar que el usuario esta autentificado
+    private void realizarPuja(Peticion peticion) throws IllegalBlockSizeException, BadPaddingException, IOException, ClassNotFoundException, NoSuchAlgorithmException, SignatureException, InvalidKeyException, InterruptedException {
+        // Comprobar que el usuario está autentificado
         if (usuarioAutenticado == null) {
             escritor.escribir(null);
             return;
@@ -187,12 +192,12 @@ class ClientThread implements Runnable {
 
         Puja puja = peticion.getPuja();
         if (puja == null) {
-            System.out.println("Cliente sin puja ha intentado realizar puja " + Thread.currentThread().getName());
+            System.out.println("Cliente ha intentado realizar puja sin datos " + Thread.currentThread().getName());
             escritor.escribir(null);
             return;
         }
 
-        // Asignar el usuario a la puja
+        // Completar la puja con los datos del usuario
         puja.setPostor(usuarioAutenticado);
 
         // Intentar pujar

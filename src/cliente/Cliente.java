@@ -88,8 +88,7 @@ public class Cliente {
         } catch (NoSuchPaddingException | IOException | NoSuchAlgorithmException | InvalidKeyException |
                  ClassNotFoundException | IllegalBlockSizeException | BadPaddingException | InvalidKeySpecException |
                  SignatureException e) {
-            //throw new RuntimeException(e);
-            e.printStackTrace();
+            System.out.println("La aplicación no puede terminar por motivo: " + e.getMessage());
         }
     }
 
@@ -136,6 +135,8 @@ public class Cliente {
                     System.out.println("Acción no válida. Intenta de nuevo.");
                     break;
             }
+
+            System.out.println();
         }
     }
 
@@ -247,20 +248,9 @@ public class Cliente {
             escritor.escribir(peticion);
 
             // Esperar la resolución del servidor
-            peticion = lector.leer();
-            if (peticion == null) {
-                System.out.println("No se recibió respuesta del servidor sobre la resolución de la puja.");
-                return;
-            }
+            PujaEstado nuevoEstado = (PujaEstado) lector.leer();
 
-            Puja pujaActualizada = peticion.getPuja();
-            if (pujaActualizada == null) {
-                System.out.println("No se recibió información sobre la resolución de la puja.");
-                return;
-            }
-
-            PujaEstado estado = pujaActualizada.getEstado();
-            System.out.println("La resolución de la puja ha sido: " + estado);
+            System.out.println("La resolución de la puja ha sido: " + nuevoEstado.toString());
         } catch (IOException | ClassNotFoundException | IllegalBlockSizeException | BadPaddingException e) {
             //throw new RuntimeException(e);
             e.printStackTrace();

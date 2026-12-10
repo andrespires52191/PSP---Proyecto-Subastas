@@ -5,8 +5,10 @@ import modelo.PujaEstado;
 import modelo.Usuario;
 
 import java.util.HashMap;
+import java.util.concurrent.Semaphore;
 
 public class Plataforma {
+    static Semaphore mutexActualizacionPujas = new Semaphore(1);
     static HashMap<String, Usuario> usuarios = new HashMap<>();
     static HashMap<Integer, Puja> pujas = new HashMap<>();
 
@@ -25,7 +27,7 @@ public class Plataforma {
         return pujas;
     }
 
-    public PujaEstado realizarPuja(Puja puja) {
+    public PujaEstado realizarPuja(Puja puja) throws InterruptedException {
         if (puja == null) {
             return null;
         }
@@ -33,6 +35,7 @@ public class Plataforma {
         int idArticulo = puja.getIdArticulo();
         double importe = puja.getImporte();
 
+        mutexActualizacionPujas.acquire();
         Puja pujaOficial = pujas.get(idArticulo);
         if (pujaOficial == null) {
             puja.setEstado(PujaEstado.RECHAZADA);
@@ -44,15 +47,9 @@ public class Plataforma {
         } else {
             puja.setEstado(PujaEstado.SUPERADA);
         }
+        mutexActualizacionPujas.release();
 
         return puja.getEstado();
-    }
-
-    public boolean isUsuarioRegistrado(Usuario usuario) {
-        if (usuario == null || usuario.getNombre() == null) {
-            return false;
-        }
-        return usuarios.containsKey(usuario.getNombre());
     }
 
     public boolean registrarUsuario(Usuario usuario) {
