@@ -2,9 +2,7 @@ package utiles;
 
 import modelo.PaqueteFirmado;
 
-import javax.crypto.BadPaddingException;
-import javax.crypto.Cipher;
-import javax.crypto.IllegalBlockSizeException;
+import javax.crypto.*;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.ObjectInputStream;
@@ -16,7 +14,11 @@ public class LectorCifrado {
     private final Signature sign;
     private final PublicKey pubSignKey;
 
-    public LectorCifrado(ObjectInputStream ois, PublicKey pubSignKey, Cipher descifrador) throws NoSuchAlgorithmException {
+    public LectorCifrado(ObjectInputStream ois, PublicKey pubSignKey, SecretKey aesKey) throws NoSuchAlgorithmException, NoSuchPaddingException, InvalidKeyException {
+        // Iniciar el descifrador
+        Cipher descifrador = Cipher.getInstance("AES");
+        descifrador.init(Cipher.DECRYPT_MODE, aesKey);
+
         this.ois = ois;
         this.pubSignKey = pubSignKey;
         this.descifrador = descifrador;

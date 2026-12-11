@@ -15,33 +15,33 @@ import java.io.ObjectInputStream;
 import java.io.ObjectOutputStream;
 import java.net.InetSocketAddress;
 import java.security.*;
-import java.security.spec.InvalidKeySpecException;
-import java.security.spec.X509EncodedKeySpec;
 import java.util.HashMap;
 import java.util.Scanner;
 
 public class Cliente {
     static final int PUERTO = 7654;
-
     private static Usuario usuarioActual; // almacenar inicio de sesión
-
-    private static PrivateKey privSignKey;
-    private static PublicKey pubSignKey;
     private static LectorCifrado lector;
     private static EscritorCifrado escritor;
 
     private static Scanner sc = new Scanner(System.in);
 
-    public static void main(String[] args) throws NoSuchAlgorithmException {
+    public static void main(String[] args) {
         System.setProperty("javax.net.ssl.trustStore", "certificados/UsuarioAlmacenSSL");
         System.setProperty("javax.net.ssl.trustStorePassword", "890123");
 
-        KeyPairGenerator signKeyGen = KeyPairGenerator.getInstance("RSA");
-        KeyPair signKeyPair = signKeyGen.generateKeyPair();
-        privSignKey = signKeyPair.getPrivate();
-        pubSignKey = signKeyPair.getPublic();
-
         try {
+            // Generar claves de firmado
+            KeyPairGenerator signKeyGen = KeyPairGenerator.getInstance("RSA");
+            KeyPair signKeyPair = signKeyGen.generateKeyPair();
+            PrivateKey privSignKey = signKeyPair.getPrivate();
+            PublicKey pubSignKey = signKeyPair.getPublic();
+
+            // Generar clave AES
+            KeyGenerator keyGenAES = KeyGenerator.getInstance("AES");
+            keyGenAES.init(128);
+            SecretKey aesKey = keyGenAES.generateKey();
+
             // Inicialización del cliente SSL
             SSLSocketFactory fac = (SSLSocketFactory) SSLSocketFactory.getDefault();
             SSLSocket cliente = (SSLSocket) fac.createSocket();
@@ -53,31 +53,26 @@ public class Cliente {
             ObjectOutputStream oos = new ObjectOutputStream(cliente.getOutputStream());
             ObjectInputStream ois = new ObjectInputStream(cliente.getInputStream());
 
-            // Recibir la clave de encriptación del servidor
-            SecretKey aesKeyServidor = (SecretKey)
-                    ois.readObject();
-
-            // Inicialización del cifrador
-            Cipher cifrador = Cipher.getInstance("AES");
-            cifrador.init(Cipher.ENCRYPT_MODE, aesKeyServidor);
-
-            // Inicialización del descifrador
-            Cipher descifrador = Cipher.getInstance("AES");
-            descifrador.init(Cipher.DECRYPT_MODE, aesKeyServidor);
+            // Recibir clave de cifrado del RSA servidor
+            PublicKey pubCiphKeyServidor = (PublicKey) ois.readObject();
 
             // Recibir clave de verificación de firma del servidor
-            byte[] bytesPubSignKeyServidor = descifrador.doFinal((byte[]) ois.readObject());
-            PublicKey pubSignKeyServidor = KeyFactory.getInstance("RSA")
-                    .generatePublic(new X509EncodedKeySpec(bytesPubSignKeyServidor));
+            PublicKey pubSignKeyServidor = (PublicKey) ois.readObject();
 
             // Enviar clave de verificación de firma del cliente
-            byte[] bytesPubSignKey = cifrador.doFinal(pubSignKey.getEncoded());
-            oos.writeObject(bytesPubSignKey);
+            oos.writeObject(pubSignKey);
+            oos.flush();
+
+            // Enviar la clave de encriptación al servidor
+            Cipher rsaCipher = Cipher.getInstance("RSA/ECB/OAEPWithSHA-256AndMGF1Padding");
+            rsaCipher.init(Cipher.ENCRYPT_MODE, pubCiphKeyServidor);
+            byte[] claveAESCifrada = rsaCipher.doFinal(aesKey.getEncoded());
+            oos.writeObject(claveAESCifrada);
             oos.flush();
 
             // Preparar utiles para la comunicación cifrada
-            escritor = new EscritorCifrado(oos, privSignKey, cifrador);
-            lector = new LectorCifrado(ois, pubSignKeyServidor, descifrador);
+            escritor = new EscritorCifrado(oos, privSignKey, aesKey);
+            lector = new LectorCifrado(ois, pubSignKeyServidor, aesKey);
 
             comunicaciones();
 
@@ -86,7 +81,7 @@ public class Cliente {
             ois.close();
             cliente.close();
         } catch (NoSuchPaddingException | IOException | NoSuchAlgorithmException | InvalidKeyException |
-                 ClassNotFoundException | IllegalBlockSizeException | BadPaddingException | InvalidKeySpecException |
+                 ClassNotFoundException | IllegalBlockSizeException | BadPaddingException |
                  SignatureException e) {
             System.out.println("La aplicación no puede terminar por motivo: " + e.getMessage());
         }
@@ -135,7 +130,6 @@ public class Cliente {
                     System.out.println("Acción no válida. Intenta de nuevo.");
                     break;
             }
-
             System.out.println();
         }
     }
@@ -215,7 +209,7 @@ public class Cliente {
     private static void realizarPuja(Peticion peticion) throws NoSuchAlgorithmException, SignatureException, InvalidKeyException {
         // Rellenar la petición con el usuario actual
         if (usuarioActual == null) {
-            System.out.println("Debes iniciar sesión para ver las pujas.");
+            System.out.println("Debes iniciar sesión para poder pujar.");
             return;
         }
 
@@ -226,7 +220,7 @@ public class Cliente {
             // Recibir la respuesta con la lista de pujas actualizada
             peticion = lector.leer();
             if (peticion == null) {
-                System.out.println("Error al intentar al iniciar la puja");
+                System.out.println("Error al intentar iniciar la puja");
                 return;
             }
 
@@ -248,9 +242,20 @@ public class Cliente {
             escritor.escribir(peticion);
 
             // Esperar la resolución del servidor
-            PujaEstado nuevoEstado = (PujaEstado) lector.leer();
+            peticion = lector.leer();
+            if (peticion == null) {
+                System.out.println("No se recibió respuesta del servidor sobre la resolución de la puja.");
+                return;
+            }
 
-            System.out.println("La resolución de la puja ha sido: " + nuevoEstado.toString());
+            Puja pujaActualizada = peticion.getPuja();
+            if (pujaActualizada == null) {
+                System.out.println("No se recibió información sobre la resolución de la puja.");
+                return;
+            }
+
+            PujaEstado estado = pujaActualizada.getEstado();
+            System.out.println("La resolución de la puja ha sido: " + estado);
         } catch (IOException | ClassNotFoundException | IllegalBlockSizeException | BadPaddingException e) {
             //throw new RuntimeException(e);
             e.printStackTrace();

@@ -8,52 +8,24 @@ import utiles.EscritorCifrado;
 import utiles.LectorCifrado;
 
 import javax.crypto.*;
+import javax.crypto.spec.SecretKeySpec;
 import javax.net.ssl.SSLSocket;
 import java.io.IOException;
 import java.io.ObjectInputStream;
 import java.io.ObjectOutputStream;
 import java.security.*;
-import java.security.spec.InvalidKeySpecException;
-import java.security.spec.X509EncodedKeySpec;
 import java.util.HashMap;
 
 class ClientThread implements Runnable {
     private final Plataforma plataforma;
-    private String usuarioAutenticado;
-
     private final SSLSocket clientSock;
-    private final SecretKey aesKey;
-    private final PrivateKey privSignKeyServidor;
-    private final PublicKey pubSignKeyServidor;
-    private final Cipher cifrador;
-    private final Cipher descifrador;
+    private String usuarioAutenticado;
     private LectorCifrado lector;
     private EscritorCifrado escritor;
 
-    public ClientThread(Plataforma plataforma, SSLSocket clientSock) throws NoSuchAlgorithmException, NoSuchPaddingException, InvalidKeyException {
-        // Crear par de claves
-        KeyPairGenerator rsaKeyGen = KeyPairGenerator.getInstance("RSA");
-        KeyPair rsaKeyPair = rsaKeyGen.generateKeyPair();
-
-        // Iniciar la clave para el cifrado
-        KeyGenerator aesKeyGen = KeyGenerator.getInstance("AES");
-        SecretKey aesKey = aesKeyGen.generateKey();
-
-        // Iniciar el cifrador
-        Cipher cifrador = Cipher.getInstance("AES");
-        cifrador.init(Cipher.ENCRYPT_MODE, aesKey);
-
-        // Iniciar el descifrador
-        Cipher descifrador = Cipher.getInstance("AES");
-        descifrador.init(Cipher.DECRYPT_MODE, aesKey);
-
+    public ClientThread(Plataforma plataforma, SSLSocket clientSock) {
         this.plataforma = plataforma;
         this.clientSock = clientSock;
-        this.privSignKeyServidor = rsaKeyPair.getPrivate();
-        this.pubSignKeyServidor = rsaKeyPair.getPublic();
-        this.aesKey = aesKey;
-        this.cifrador = cifrador;
-        this.descifrador = descifrador;
     }
 
     @Override
@@ -62,28 +34,45 @@ class ClientThread implements Runnable {
         try (ObjectOutputStream oos = new ObjectOutputStream(clientSock.getOutputStream());
              ObjectInputStream ois = new ObjectInputStream(clientSock.getInputStream())) {
 
-            // Enviar la clave de encriptación del servidor
-            oos.writeObject(aesKey);
+            // Crear claves para cifrado híbrido
+            KeyPairGenerator keygen = KeyPairGenerator.getInstance("RSA");
+            keygen.initialize(2048);
+            KeyPair parCiphServidor = keygen.generateKeyPair();
+            PrivateKey privCiphKeyServidor = parCiphServidor.getPrivate();
+            PublicKey pubCiphKeyServidor = parCiphServidor.getPublic();
+
+            // Crear par de claves para firmar
+            KeyPairGenerator rsaKeyGen = KeyPairGenerator.getInstance("RSA");
+            keygen.initialize(2048);
+            KeyPair parSignServidor = rsaKeyGen.generateKeyPair();
+            PrivateKey privSignKeyServidor = parSignServidor.getPrivate();
+            PublicKey pubSignKeyServidor = parSignServidor.getPublic();
+
+            // Enviar la clave de encriptación asimétrica del servidor
+            oos.writeObject(pubCiphKeyServidor);
             oos.flush();
 
             // Enviar clave de verificación de firma del servidor
-            byte[] bytesPubSignKeyServidor = cifrador.doFinal(pubSignKeyServidor.getEncoded());
-            oos.writeObject(bytesPubSignKeyServidor);
+            oos.writeObject(pubSignKeyServidor);
             oos.flush();
 
             // Recibir clave de verificación de firma del cliente
-            byte[] bytesPubSignKeyCliente = descifrador.doFinal((byte[]) ois.readObject());
-            PublicKey pubSignKeyCliente = KeyFactory.getInstance("RSA")
-                    .generatePublic(new X509EncodedKeySpec(bytesPubSignKeyCliente));
+            PublicKey pubSignKeyCliente = (PublicKey) ois.readObject();
+
+            // Recibir la clave AES y desencriptarla
+            Cipher rsaDescipher = Cipher.getInstance("RSA/ECB/OAEPWithSHA-256AndMGF1Padding");
+            rsaDescipher.init(Cipher.DECRYPT_MODE, privCiphKeyServidor);
+            byte[] bytesAesKey = rsaDescipher.doFinal((byte[]) ois.readObject());
+            SecretKey aesKey = new SecretKeySpec(bytesAesKey, "AES");
 
             // Preparar utiles para la comunicación cifrada
-            lector = new LectorCifrado(ois, pubSignKeyCliente, descifrador);
-            escritor = new EscritorCifrado(oos, privSignKeyServidor, cifrador);
+            lector = new LectorCifrado(ois, pubSignKeyCliente, aesKey);
+            escritor = new EscritorCifrado(oos, privSignKeyServidor, aesKey);
 
             comunicaciones();
         } catch (IOException | IllegalBlockSizeException | BadPaddingException | ClassNotFoundException |
-                 InvalidKeyException | NoSuchAlgorithmException | SignatureException | InvalidKeySpecException |
-                 InterruptedException e) {
+                 InvalidKeyException | NoSuchAlgorithmException | SignatureException |
+                 InterruptedException | NoSuchPaddingException e) {
             System.out.println(e.getMessage());
         }
 

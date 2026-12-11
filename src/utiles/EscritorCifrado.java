@@ -2,9 +2,7 @@ package utiles;
 
 import modelo.PaqueteFirmado;
 
-import javax.crypto.BadPaddingException;
-import javax.crypto.Cipher;
-import javax.crypto.IllegalBlockSizeException;
+import javax.crypto.*;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.ObjectOutputStream;
@@ -17,7 +15,11 @@ public class EscritorCifrado {
     private final Signature sign;
     private final PrivateKey privSignKey;
 
-    public EscritorCifrado(ObjectOutputStream oos, PrivateKey privSignKey, Cipher cifrador) throws NoSuchAlgorithmException {
+    public EscritorCifrado(ObjectOutputStream oos, PrivateKey privSignKey, SecretKey aesKey) throws NoSuchAlgorithmException, NoSuchPaddingException, InvalidKeyException {
+        // Iniciar el cifrador
+        Cipher cifrador = Cipher.getInstance("AES");
+        cifrador.init(Cipher.ENCRYPT_MODE, aesKey);
+
         this.oos = oos;
         this.privSignKey = privSignKey;
         this.cifrador = cifrador;
