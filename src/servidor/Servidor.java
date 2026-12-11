@@ -3,12 +3,36 @@ package servidor;
 import javax.net.ssl.SSLServerSocket;
 import javax.net.ssl.SSLServerSocketFactory;
 import javax.net.ssl.SSLSocket;
+import java.io.IOException;
+import java.util.logging.FileHandler;
+import java.util.logging.Level;
+import java.util.logging.Logger;
+import java.util.logging.SimpleFormatter;
 
 class Servidor {
     static int PUERTO = 7654;
     static boolean CERRANDO = false;
 
     public static void main(String[] args) {
+        // Configurar logs
+        Logger logger = Logger.getLogger("MyLog");
+        FileHandler fh;
+        try {
+            // Definir el archivo
+            fh = new FileHandler("servidor.log", true);
+        } catch (IOException e) {
+            System.out.println("Error al iniciar la aplicación");
+            return;
+        }
+        // No mostrar logs en el terminal
+        logger.setUseParentHandlers(false);
+        // Establecer el formato de los logs
+        fh.setFormatter(new SimpleFormatter());
+        // De momento vamos a guardar todos los logs
+        logger.setLevel(Level.ALL);
+        // Pasar el FileHandler al logger
+        logger.addHandler(fh);
+
         try {
             //System.out.println(new File("certificados/AlmacenSSL.jks").exists());
             System.setProperty("javax.net.ssl.keyStore", "certificados/AlmacenSSL.jks");

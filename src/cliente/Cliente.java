@@ -17,6 +17,10 @@ import java.net.InetSocketAddress;
 import java.security.*;
 import java.util.HashMap;
 import java.util.Scanner;
+import java.util.logging.FileHandler;
+import java.util.logging.Level;
+import java.util.logging.Logger;
+import java.util.logging.SimpleFormatter;
 
 public class Cliente {
     static final int PUERTO = 7654;
@@ -27,6 +31,25 @@ public class Cliente {
     private static Scanner sc = new Scanner(System.in);
 
     public static void main(String[] args) {
+        // Configurar logs
+        Logger logger = Logger.getLogger("MyLog");
+        FileHandler fh;
+        try {
+            // Definir el archivo
+            fh = new FileHandler("servidor.log", true);
+        } catch (IOException e) {
+            System.out.println("Error al iniciar la aplicación");
+            return;
+        }
+        // No mostrar logs en el terminal
+        logger.setUseParentHandlers(false);
+        // Establecer el formato de los logs
+        fh.setFormatter(new SimpleFormatter());
+        // De momento vamos a guardar todos los logs
+        logger.setLevel(Level.ALL);
+        // Pasar el FileHandler al logger
+        logger.addHandler(fh);
+
         System.setProperty("javax.net.ssl.trustStore", "certificados/UsuarioAlmacenSSL");
         System.setProperty("javax.net.ssl.trustStorePassword", "890123");
 
