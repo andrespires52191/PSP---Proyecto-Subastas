@@ -2,11 +2,14 @@ package utiles;
 
 import modelo.PaqueteFirmado;
 
-import javax.crypto.*;
+import javax.crypto.Cipher;
+import javax.crypto.SecretKey;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.ObjectOutputStream;
-import java.security.*;
+import java.security.GeneralSecurityException;
+import java.security.PrivateKey;
+import java.security.Signature;
 
 public class EscritorCifrado {
 
@@ -15,7 +18,7 @@ public class EscritorCifrado {
     private final Signature sign;
     private final PrivateKey privSignKey;
 
-    public EscritorCifrado(ObjectOutputStream oos, PrivateKey privSignKey, SecretKey aesKey) throws NoSuchAlgorithmException, NoSuchPaddingException, InvalidKeyException {
+    public EscritorCifrado(ObjectOutputStream oos, PrivateKey privSignKey, SecretKey aesKey) throws GeneralSecurityException {
         // Iniciar el cifrador
         Cipher cifrador = Cipher.getInstance("AES");
         cifrador.init(Cipher.ENCRYPT_MODE, aesKey);
@@ -26,7 +29,7 @@ public class EscritorCifrado {
         this.sign = Signature.getInstance("SHA256withRSA");
     }
 
-    public <T> void escribir(T objeto) throws IllegalBlockSizeException, BadPaddingException, IOException, NoSuchAlgorithmException, SignatureException, InvalidKeyException {
+    public <T> void escribir(T objeto) throws GeneralSecurityException, IOException {
         // Convertir el objeto a bytes
         byte[] bytesSinCifrar = objetoABytes(objeto);
 

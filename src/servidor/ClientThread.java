@@ -7,7 +7,8 @@ import modelo.Usuario;
 import utiles.EscritorCifrado;
 import utiles.LectorCifrado;
 
-import javax.crypto.*;
+import javax.crypto.Cipher;
+import javax.crypto.SecretKey;
 import javax.crypto.spec.SecretKeySpec;
 import javax.net.ssl.SSLSocket;
 import java.io.IOException;
@@ -17,15 +18,17 @@ import java.security.*;
 import java.util.HashMap;
 
 class ClientThread implements Runnable {
-    private final Plataforma plataforma;
     private final SSLSocket clientSock;
+    private final GestorUsuarios gestorUsuarios;
+    private final GestorPujas gestorPujas;
     private String usuarioAutenticado;
     private LectorCifrado lector;
     private EscritorCifrado escritor;
 
-    public ClientThread(Plataforma plataforma, SSLSocket clientSock) {
-        this.plataforma = plataforma;
+    public ClientThread(SSLSocket clientSock, GestorUsuarios gestorUsuarios, GestorPujas gestorPujas) {
         this.clientSock = clientSock;
+        this.gestorUsuarios = gestorUsuarios;
+        this.gestorPujas = gestorPujas;
     }
 
     @Override
@@ -34,131 +37,139 @@ class ClientThread implements Runnable {
         try (ObjectOutputStream oos = new ObjectOutputStream(clientSock.getOutputStream());
              ObjectInputStream ois = new ObjectInputStream(clientSock.getInputStream())) {
 
-            // Crear claves para cifrado híbrido
-            KeyPairGenerator keygen = KeyPairGenerator.getInstance("RSA");
-            keygen.initialize(2048);
-            KeyPair parCiphServidor = keygen.generateKeyPair();
-            PrivateKey privCiphKeyServidor = parCiphServidor.getPrivate();
-            PublicKey pubCiphKeyServidor = parCiphServidor.getPublic();
+            boolean iniciadaComunicacionSegura = false;
+            try {
+                // Crear claves para cifrado híbrido
+                KeyPairGenerator keygen = KeyPairGenerator.getInstance("RSA");
+                keygen.initialize(2048);
+                KeyPair parCiphServidor = keygen.generateKeyPair();
+                PrivateKey privCiphKeyServidor = parCiphServidor.getPrivate();
+                PublicKey pubCiphKeyServidor = parCiphServidor.getPublic();
 
-            // Crear par de claves para firmar
-            KeyPairGenerator rsaKeyGen = KeyPairGenerator.getInstance("RSA");
-            keygen.initialize(2048);
-            KeyPair parSignServidor = rsaKeyGen.generateKeyPair();
-            PrivateKey privSignKeyServidor = parSignServidor.getPrivate();
-            PublicKey pubSignKeyServidor = parSignServidor.getPublic();
+                // Crear par de claves para firmar
+                KeyPairGenerator rsaKeyGen = KeyPairGenerator.getInstance("RSA");
+                keygen.initialize(2048);
+                KeyPair parSignServidor = rsaKeyGen.generateKeyPair();
+                PrivateKey privSignKeyServidor = parSignServidor.getPrivate();
+                PublicKey pubSignKeyServidor = parSignServidor.getPublic();
 
-            // Enviar la clave de encriptación asimétrica del servidor
-            oos.writeObject(pubCiphKeyServidor);
-            oos.flush();
+                // Enviar la clave de encriptación asimétrica del servidor
+                oos.writeObject(pubCiphKeyServidor);
+                oos.flush();
 
-            // Enviar clave de verificación de firma del servidor
-            oos.writeObject(pubSignKeyServidor);
-            oos.flush();
+                // Enviar clave de verificación de firma del servidor
+                oos.writeObject(pubSignKeyServidor);
+                oos.flush();
 
-            // Recibir clave de verificación de firma del cliente
-            PublicKey pubSignKeyCliente = (PublicKey) ois.readObject();
+                // Recibir clave de verificación de firma del cliente
+                PublicKey pubSignKeyCliente = (PublicKey) ois.readObject();
 
-            // Recibir la clave AES y desencriptarla
-            Cipher rsaDescipher = Cipher.getInstance("RSA/ECB/OAEPWithSHA-256AndMGF1Padding");
-            rsaDescipher.init(Cipher.DECRYPT_MODE, privCiphKeyServidor);
-            byte[] bytesAesKey = rsaDescipher.doFinal((byte[]) ois.readObject());
-            SecretKey aesKey = new SecretKeySpec(bytesAesKey, "AES");
+                // Recibir la clave AES y desencriptarla
+                Cipher rsaDescipher = Cipher.getInstance("RSA/ECB/OAEPWithSHA-256AndMGF1Padding");
+                rsaDescipher.init(Cipher.DECRYPT_MODE, privCiphKeyServidor);
+                byte[] bytesAesKey = rsaDescipher.doFinal((byte[]) ois.readObject());
+                SecretKey aesKey = new SecretKeySpec(bytesAesKey, "AES");
 
-            // Preparar utiles para la comunicación cifrada
-            lector = new LectorCifrado(ois, pubSignKeyCliente, aesKey);
-            escritor = new EscritorCifrado(oos, privSignKeyServidor, aesKey);
+                // Preparar utiles para la comunicación cifrada
+                lector = new LectorCifrado(ois, pubSignKeyCliente, aesKey);
+                escritor = new EscritorCifrado(oos, privSignKeyServidor, aesKey);
 
-            comunicaciones();
-        } catch (IOException | IllegalBlockSizeException | BadPaddingException | ClassNotFoundException |
-                 InvalidKeyException | NoSuchAlgorithmException | SignatureException |
-                 InterruptedException | NoSuchPaddingException e) {
-            System.out.println(e.getMessage());
+                iniciadaComunicacionSegura = true;
+            } catch (IOException | ClassNotFoundException | GeneralSecurityException e) {
+                ServerLog.error("No se ha podido establecer conexión segura con el cliente:\n" + e.getMessage());
+                // No retornar hasta cerrar el socket
+            }
+
+            if (iniciadaComunicacionSegura) {
+                comunicaciones();
+            }
+        } catch (IOException e) {
+            ServerLog.info("Error de conexión, cerrando socket:\n" + e.getMessage());
+        } catch (GeneralSecurityException e) {
+            ServerLog.error("Error de seguridad, cerrando socket:\n" + e.getMessage());
         }
 
         // Cerrar el socket cuando el cliente termina
         try {
             clientSock.close();
-        } catch (IOException ex) {
-            System.out.println("Error al cerrar el socket de " + Thread.currentThread().getName());
+        } catch (IOException e) {
+            ServerLog.error("Error al cerrar el socket:\n" + e.getMessage());
         }
     }
 
-    private void comunicaciones() throws IllegalBlockSizeException, IOException, BadPaddingException, ClassNotFoundException, NoSuchAlgorithmException, SignatureException, InvalidKeyException, InterruptedException {
+    private void comunicaciones() throws GeneralSecurityException, IOException {
         int accion = -1;
         while (!Servidor.CERRANDO && accion != 0) {
-            // Leer la petición del cliente
-            System.out.println("Esperando petición de " + Thread.currentThread().getName());
+            // Recoger la petición del cliente
+            ServerLog.info("Esperando petición");
             Peticion peticion = lector.leer();
 
-            // Asignar id de transacción
-            peticion.setIdTransaccion(plataforma.solicitarIdTransaccion());
-
-            // Gestionar accion
+            // El bucle depende de esta variable
             accion = peticion.getAccion();
-            switch (peticion.getAccion()) {
+
+            // Gestionar acción
+            switch (accion) {
                 case 0:
-                    System.out.println("Finalizando conexión con " + Thread.currentThread().getName());
+                    ServerLog.info("Finalizando conexión");
                     break;
                 case 1:
-                    System.out.println("Registrando usuario de " + Thread.currentThread().getName());
+                    ServerLog.info("Registrando usuario");
                     registrarUsuario(peticion);
                     break;
                 case 2:
-                    System.out.println("Iniciando sesión de " + Thread.currentThread().getName());
+                    ServerLog.info("Iniciando sesión");
                     iniciarSesion(peticion);
                     break;
                 case 3:
-                    System.out.println("Mostrando pujas a " + Thread.currentThread().getName());
+                    ServerLog.info("Mostrando pujas");
                     verPujas(peticion);
                     break;
                 case 4:
-                    System.out.println("Gestionando puja de " + Thread.currentThread().getName());
+                    ServerLog.info("Gestionando puja");
                     realizarPuja(peticion);
                     break;
                 default:
-                    System.out.println("Acción no válida (" + accion + ") de " + Thread.currentThread().getName());
+                    ServerLog.info("Acción no válida (" + accion + ")");
                     break;
             }
-
-            System.out.println();
         }
     }
 
-    private void registrarUsuario(Peticion peticion) throws IllegalBlockSizeException, BadPaddingException, IOException, NoSuchAlgorithmException, SignatureException, InvalidKeyException {
+    private void registrarUsuario(Peticion peticion) throws GeneralSecurityException, IOException {
         // Intentar registrar el usuario
-        boolean registrado = plataforma.registrarUsuario(peticion.getUsuario());
+        boolean registrado = gestorUsuarios.registrar(peticion.getUsuario());
 
         // Devolver el estado al cliente
         peticion.getUsuario().setRegistrado(registrado);
         escritor.escribir(peticion);
     }
 
-    private void iniciarSesion(Peticion peticion) throws IllegalBlockSizeException, BadPaddingException, IOException, NoSuchAlgorithmException, SignatureException, InvalidKeyException {
+    private void iniciarSesion(Peticion peticion) throws GeneralSecurityException, IOException {
         // Intentar iniciar sesión
         Usuario usuario = peticion.getUsuario();
-        boolean iniciado = plataforma.iniciarSesion(usuario);
+        boolean verificado = gestorUsuarios.verificar(usuario);
 
         // Guardar como información del hilo en caso afirmativo
-        if (iniciado) {
+        if (verificado) {
             usuarioAutenticado = usuario.getNombre();
+            ServerLog.info("Hilo asignado a usuario: " + usuarioAutenticado);
         }
 
         // Devolver el estado al cliente
-        usuario.setIniciado(iniciado);
+        usuario.setVerificado(verificado);
         escritor.escribir(peticion);
     }
 
-    private void verPujas(Peticion peticion) throws IllegalBlockSizeException, BadPaddingException, IOException, NoSuchAlgorithmException, SignatureException, InvalidKeyException {
+    private void verPujas(Peticion peticion) throws GeneralSecurityException, IOException {
         // Obtener las pujas y enviarlas al cliente
-        HashMap<Integer, Puja> pujas = plataforma.getPujas();
+        HashMap<Integer, Puja> pujas = gestorPujas.getPujas();
 
         // Devolver las pujas al cliente
         peticion.setPujas(pujas);
         escritor.escribir(peticion);
     }
 
-    private void realizarPuja(Peticion peticion) throws IllegalBlockSizeException, BadPaddingException, IOException, ClassNotFoundException, NoSuchAlgorithmException, SignatureException, InvalidKeyException, InterruptedException {
+    private void realizarPuja(Peticion peticion) throws GeneralSecurityException, IOException {
         // Comprobar que el usuario está autentificado
         if (usuarioAutenticado == null) {
             escritor.escribir(null);
@@ -166,7 +177,7 @@ class ClientThread implements Runnable {
         }
 
         // Obtener las pujas y enviarlas al cliente
-        HashMap<Integer, Puja> pujas = plataforma.getPujas();
+        HashMap<Integer, Puja> pujas = gestorPujas.getPujas();
 
         // Devolver las pujas al cliente
         peticion.setPujas(pujas);
@@ -175,13 +186,13 @@ class ClientThread implements Runnable {
         // Esperar la nueva puja del cliente
         peticion = lector.leer();
         if (peticion == null) {
-            System.out.println("Cliente ha cancelado la acción" + Thread.currentThread().getName());
+            ServerLog.info("Cliente ha cancelado la acción  realizarPuja");
             return;
         }
 
         Puja puja = peticion.getPuja();
         if (puja == null) {
-            System.out.println("Cliente ha intentado realizar puja sin datos " + Thread.currentThread().getName());
+            ServerLog.warn("Cliente ha intentado realizar puja sin datos");
             escritor.escribir(null);
             return;
         }
@@ -190,7 +201,7 @@ class ClientThread implements Runnable {
         puja.setPostor(usuarioAutenticado);
 
         // Intentar pujar
-        PujaEstado nuevoEstado = plataforma.realizarPuja(puja);
+        PujaEstado nuevoEstado = gestorPujas.realizarPuja(puja);
 
         // Devolver el estado al cliente
         peticion.getPuja().setEstado(nuevoEstado);

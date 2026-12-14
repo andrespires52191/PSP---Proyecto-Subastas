@@ -4,9 +4,18 @@ import java.io.Serializable;
 
 public class Puja implements Serializable {
     int idArticulo;
+    int idTransaccion;
     double importe;
     PujaEstado estado;
     String postor = "-";
+
+    public Puja(int idArticulo, int idTransaccion, double importe, PujaEstado estado, String postor) {
+        this.idArticulo = idArticulo;
+        this.idTransaccion = idTransaccion;
+        this.importe = importe;
+        this.estado = estado;
+        this.postor = postor;
+    }
 
     public Puja(int idArticulo, double importe) {
         this.idArticulo = idArticulo;
@@ -20,6 +29,14 @@ public class Puja implements Serializable {
 
     public void setIdArticulo(int idArticulo) {
         this.idArticulo = idArticulo;
+    }
+
+    public int getIdTransaccion() {
+        return idTransaccion;
+    }
+
+    public void setIdTransaccion(int idTransaccion) {
+        this.idTransaccion = idTransaccion;
     }
 
     public double getImporte() {

@@ -4,7 +4,6 @@ import java.io.Serializable;
 import java.util.HashMap;
 
 public class Peticion implements Serializable {
-    int idTransaccion;
     int accion;
     Usuario usuario;
     Puja puja; // Para accion de pujar
@@ -12,14 +11,6 @@ public class Peticion implements Serializable {
 
     public Peticion(int accion) {
         this.accion = accion;
-    }
-
-    public int getIdTransaccion() {
-        return idTransaccion;
-    }
-
-    public void setIdTransaccion(int idTransaccion) {
-        this.idTransaccion = idTransaccion;
     }
 
     public int getAccion() {

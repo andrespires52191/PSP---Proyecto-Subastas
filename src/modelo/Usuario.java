@@ -4,17 +4,30 @@ import java.io.Serializable;
 
 public class Usuario implements Serializable {
     String nombre;
+    String email;
     String contrasena;
     boolean registrado; // Para accion de registrar
-    boolean iniciado; // Para accion de iniciar sesión
+    boolean verificado; // Para accion de iniciar sesión
+
+    public Usuario(String nombre, String email, String contrasena) {
+        // Constructor de Registro
+        this.nombre = nombre;
+        this.email = email;
+        this.contrasena = contrasena;
+    }
 
     public Usuario(String nombre, String contrasena) {
+        // Constructor de Inicio Sesión
         this.nombre = nombre;
         this.contrasena = contrasena;
     }
 
     public String getNombre() {
         return nombre;
+    }
+
+    public String getEmail() {
+        return email;
     }
 
     public String getContrasena() {
@@ -29,11 +42,11 @@ public class Usuario implements Serializable {
         this.registrado = registrado;
     }
 
-    public boolean isIniciado() {
-        return iniciado;
+    public boolean isVerificado() {
+        return verificado;
     }
 
-    public void setIniciado(boolean iniciado) {
-        this.iniciado = iniciado;
+    public void setVerificado(boolean verificado) {
+        this.verificado = verificado;
     }
 }

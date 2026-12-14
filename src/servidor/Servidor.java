@@ -4,10 +4,7 @@ import javax.net.ssl.SSLServerSocket;
 import javax.net.ssl.SSLServerSocketFactory;
 import javax.net.ssl.SSLSocket;
 import java.io.IOException;
-import java.util.logging.FileHandler;
-import java.util.logging.Level;
-import java.util.logging.Logger;
-import java.util.logging.SimpleFormatter;
+import java.security.GeneralSecurityException;
 
 class Servidor {
     static int PUERTO = 7654;
@@ -15,54 +12,56 @@ class Servidor {
 
     public static void main(String[] args) {
         // Configurar logs
-        Logger logger = Logger.getLogger("MyLog");
-        FileHandler fh;
         try {
-            // Definir el archivo
-            fh = new FileHandler("servidor.log", true);
+            ServerLog.iniciar("servidor.log");
         } catch (IOException e) {
-            System.out.println("Error al iniciar la aplicación");
+            // Este mensaje se mostrará, pero no se guardará porque el FileHandler ha fallado
+            ServerLog.error("Error al iniciar la aplicación");
             return;
         }
-        // No mostrar logs en el terminal
-        logger.setUseParentHandlers(false);
-        // Establecer el formato de los logs
-        fh.setFormatter(new SimpleFormatter());
-        // De momento vamos a guardar todos los logs
-        logger.setLevel(Level.ALL);
-        // Pasar el FileHandler al logger
-        logger.addHandler(fh);
 
+        // Iniciar plataforma compartida
+        GestorUsuarios gestorUsuarios;
+        GestorPujas gestorPujas;
         try {
-            //System.out.println(new File("certificados/AlmacenSSL.jks").exists());
-            System.setProperty("javax.net.ssl.keyStore", "certificados/AlmacenSSL.jks");
-            System.setProperty("javax.net.ssl.keyStorePassword", "1234567");
-
-            // Iniciar el servidor SSL
-            SSLServerSocketFactory fac = (SSLServerSocketFactory) SSLServerSocketFactory.getDefault();
-            SSLServerSocket serverSock = (SSLServerSocket) fac.createServerSocket(PUERTO);
-
-            // Iniciar plataforma compartida
-            Plataforma plataforma = new Plataforma();
-
-            System.out.println("Servidor escuchando en el puerto " + PUERTO);
-            int idCliente = 0;
-            while (!CERRANDO) {
-                // Esperar a un nuevo cliente
-                SSLSocket clientSock = (SSLSocket) serverSock.accept();
-                System.out.println("Atendiendo a nuevo cliente");
-
-                // Arrancar un hilo para manejar el cliente
-                Thread clientThread = new Thread(
-                        new ClientThread(plataforma, clientSock),
-                        "Cliente-" + (++idCliente));
-                clientThread.start();
-            }
-            System.out.println("Servidor cerrando");
-
-            serverSock.close();
-        } catch (Exception e) {
-            e.printStackTrace();
+            gestorUsuarios = new GestorUsuarios();
+            gestorPujas = new GestorPujas();
+        } catch (GeneralSecurityException e) {
+            ServerLog.error("Error al iniciar la plataforma:\n" + e.getMessage());
+            return;
         }
+
+        // Configurar los sockets SSL
+        //System.out.println(new File("certificados/AlmacenSSL.jks").exists());
+        System.setProperty("javax.net.ssl.keyStore", "certificados/AlmacenSSL.jks");
+        System.setProperty("javax.net.ssl.keyStorePassword", "1234567");
+        SSLServerSocketFactory fac = (SSLServerSocketFactory) SSLServerSocketFactory.getDefault();
+        SSLServerSocket serverSock;
+        try {
+            serverSock = (SSLServerSocket) fac.createServerSocket(PUERTO);
+        } catch (IOException e) {
+            ServerLog.error("Error al crear SSLServerSocket:\n" + e.getMessage());
+            return;
+        }
+
+        ServerLog.warn("Servidor escuchando en el puerto " + PUERTO);
+        int idCliente = 0;
+        while (!CERRANDO) {
+            // Esperar a un nuevo cliente
+            SSLSocket clientSock;
+            try {
+                clientSock = (SSLSocket) serverSock.accept();
+            } catch (IOException e) {
+                ServerLog.info("Error al crear conexión con cliente:\n" + e.getMessage());
+                continue;
+            }
+
+            // Arrancar un hilo para manejar el cliente
+            ServerLog.info("Atendiendo a nuevo cliente");
+            Thread clientThread = new Thread(new ClientThread(clientSock, gestorUsuarios, gestorPujas), "Cliente-" + (++idCliente));
+            clientThread.start();
+        }
+
+        ServerLog.warn("Servidor cerrando");
     }
 }
